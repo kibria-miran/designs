@@ -1,0 +1,45 @@
+Now that the visual upgrades and title artwork pipeline are in place, here is the logical order to finish preparing *Aladdin: Tactics of the Desert* for release.
+
+---
+
+### 1. Fix the Remaining Gameplay & Persistence Bugs
+
+Before adding new features, patch the three logic gaps that affect normal playthroughs:
+
+* **Save earned level grades (`aladdin.py`):** Compute the grade (`S`/`A`/`B`/`C`) on level completion and write it into `SAVE["grades"][lvl_key]` so `save.json` actually records it.
+
+
+* **Fix guard attack direction (`combat.py`):** Offset `atk = pygame.Rect(...)` in front of the guard using `en["d"]` instead of centering it symmetrically on `en["r"].centerx`.
+
+
+* **Fix replay list ordering (`replay_sys.py`):** Sort `list_replays()` by filename descending (which includes `time.time_ns()`) so runs recorded in the same minute appear in exact chronological order.
+
+
+
+### 2. Polish Menus, HUD & Audio Transitions
+
+Once the core mechanics are solid, tighten the presentation layer:
+
+* **Clean up duplicate UI code:** Remove the duplicate `draw_toast()` definition in `menus.py` and import it from `drawing.py`.
+
+
+* **Upgrade HUD & menu framing:** Add subtle drop shadows or panels behind title text so it pops against `assets/title_art.png`, and show saved level grades (`S`/`A`/`B`/`C`) on the Level Select cards.
+
+
+* **Music transitions:** Ensure boss music switches back to level or victory music cleanly after defeating the Vizier.
+
+
+
+### 3. Expand Tests & Package for Distribution
+
+Finally, verify everything on a machine with Pygame installed and prepare standalone builds:
+
+* **Run & expand `tests/test_regressions.py`:** Run `python -m unittest discover -s tests -v`, then add tests covering grade persistence, enemy combo/score multipliers, player invulnerability frames, and replay save/load/delete cycles.
+
+
+* **Fix launcher scripts (`run_game.sh` / `run_game.bat`):** Check whether `pygame` is already installed before running `pip install -r requirements.txt` so offline launches don't fail.
+
+
+* **Bundle an executable (optional):** Package with `PyInstaller` (`pyinstaller --onefile --windowed --add-data "assets:assets" aladdin.py`) once all tests pass so players don't need Python installed.
+
+---

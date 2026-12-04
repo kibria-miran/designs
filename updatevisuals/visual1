@@ -1,0 +1,406 @@
+To move past bare rectangles and basic procedural shapes into proper Arabian-fantasy game visuals, you should upgrade **two layers** together:
+
+1. **Rich procedural & layered art in `themes.py`, `sprites.py`, and `drawing.py**` — so the game already looks atmospheric, detailed, and cohesive out of the box even before external PNGs exist.
+2. **Real sprite-sheet & asset support in `sprites.py` + an asset generator script** — so you can also drop in crisp PNG sheets/frames or generate starter sprite sheets into `assets/sprites/` and swap them anytime.
+
+Below is a practical upgrade plan plus ready-to-use code for `themes.py`, `sprites.py`, and `drawing.py`.
+
+---
+
+### Why the Visuals Currently Look Basic
+
+* **Flat walls & plain silhouettes (`themes.py`):** Backgrounds use solid fills with simple grid lines and basic pillars/arches, while floors and platforms are plain filled rectangles.
+* **Uniform 64×64 procedural shapes (`sprites.py`):** Every hero animation frame (`idle`, `run`, `attack1`–`3`, `roll`, `parry`, `stealth`, `hurt`) reuses the same static pose, and enemies/pickups lack shading, highlights, or state cues.
+* **Sparse world/combat feedback (`drawing.py`):** Sword swings don't draw a visible crescent slash in the world, there are no dust/spark particles on movement or hits, and checkpoints/pickups/UI panels look like simple primitives.
+
+---
+
+### 1. Upgraded `themes.py` (Layered Parallax, Stars/Atmosphere, Textured Surfaces)
+
+This upgrades `BGS` and `FARS` with multi-stop gradients, twinkling desert stars/embers/spores, and richer architectural silhouettes (arched vaults, volcanic ridges, minarets and domes) while keeping the exact exports (`THEMES`, `BGS`, `FARS`, `GLOW`) expected by `drawing.py` and `menus.py`.
+
+```python
+"""Theme palettes, parallax layers, and lighting glow for Aladdin."""
+import math
+import random
+import pygame
+from config import W, H
+
+THEMES = {
+    "dungeon": {
+        "sky_top": (14, 10, 42),
+        "sky_bot": (48, 28, 96),
+        "brick": (42, 28, 98),
+        "brick_hi": (66, 46, 132),
+        "brick_dark": (18, 12, 50),
+        "ground": (54, 32, 26),
+        "ground_top": (132, 88, 48),
+        "platform": (118, 82, 50),
+        "platform_dark": (46, 28, 28),
+        "accent": (92, 176, 108),
+        "glow": (255, 195, 80),
+    },
+    "lava": {
+        "sky_top": (38, 8, 16),
+        "sky_bot": (125, 28, 22),
+        "brick": (78, 24, 36),
+        "brick_hi": (115, 38, 44),
+        "brick_dark": (28, 10, 18),
+        "ground": (38, 20, 24),
+        "ground_top": (210, 78, 28),
+        "platform": (96, 78, 74),
+        "platform_dark": (34, 24, 28),
+        "accent": (255, 145, 45),
+        "glow": (255, 110, 28),
+    },
+    "palace": {
+        "sky_top": (12, 22, 64),
+        "sky_bot": (54, 86, 156),
+        "brick": (32, 46, 104),
+        "brick_hi": (56, 76, 148),
+        "brick_dark": (14, 22, 56),
+        "ground": (64, 46, 52),
+        "ground_top": (214, 172, 78),
+        "platform": (150, 114, 68),
+        "platform_dark": (58, 40, 38),
+        "accent": (245, 204, 96),
+        "glow": (255, 224, 130),
+    },
+}
+
+BGS, FARS = {}, {}
+
+GLOW = pygame.Surface((140, 140), pygame.SRCALPHA)
+for radius in range(68, 0, -2):
+    alpha = int(3 + 28 * (1 - radius / 68))
+    pygame.draw.circle(GLOW, (255, 195, 95, alpha), (70, 70), radius)
+
+
+def _lerp_col(c1, c2, t):
+    return (
+        int(c1[0] + (c2[0] - c1[0]) * t),
+        int(c1[1] + (c2[1] - c1[1]) * t),
+        int(c1[2] + (c2[2] - c1[2]) * t),
+    )
+
+
+for name, pal in THEMES.items():
+    rng = random.Random(hash(name) & 0xFFFFFFFF)
+    bg = pygame.Surface((W, H))
+
+    # Vertical gradient sky/backdrop
+    for y in range(H):
+        pygame.draw.line(bg, _lerp_col(pal["sky_top"], pal["sky_bot"], y / H), (0, y), (W, y))
+
+    # Staggered masonry courses with top highlight & mortar shadow
+    bh, bw = 28, 64
+    for row in range(H // bh + 2):
+        y = row * bh
+        offset = (row * (bw // 2)) % bw
+        for col in range(-1, W // bw + 2):
+            x = col * bw + offset
+            shade = rng.randint(-6, 6)
+            c = tuple(max(0, min(255, v + shade)) for v in pal["brick"])
+            pygame.draw.rect(bg, c, (x, y, bw - 2, bh - 2), border_radius=2)
+            pygame.draw.line(bg, pal["brick_hi"], (x + 1, y + 1), (x + bw - 4, y + 1), 1)
+            pygame.draw.line(bg, pal["brick_dark"], (x, y + bh - 2), (x + bw - 2, y + bh - 2), 2)
+
+    # Ambient stars / embers / desert sparkles
+    for _ in range(45):
+        sx = rng.randint(0, W - 1)
+        sy = rng.randint(12, H - 110)
+        sr = rng.choice([1, 1, 2])
+        sc = (255, 235, 175) if name != "lava" else (255, 140, 60)
+        pygame.draw.circle(bg, sc, (sx, sy), sr)
+
+    # Mid-far architectural / volcanic silhouettes
+    far = pygame.Surface((W, H), pygame.SRCALPHA)
+    if name == "dungeon":
+        for x in range(-30, W + 60, 160):
+            pygame.draw.rect(far, (14, 9, 44, 175), (x, 120, 56, 280))
+            pygame.draw.rect(far, (28, 18, 72, 185), (x + 8, 120, 8, 280))
+            pygame.draw.arc(far, (36, 24, 92, 200), (x - 16, 76, 88, 110), 0, math.pi, 6)
+    elif name == "lava":
+        for x in range(-50, W + 80, 130):
+            pygame.draw.polygon(far, (32, 12, 22, 190), [(x, 420), (x + 42, 195), (x + 96, 420)])
+            pygame.draw.polygon(far, (95, 32, 24, 140), [(x + 42, 195), (x + 56, 250), (x + 36, 260)])
+    else:
+        for x in range(-40, W + 80, 190):
+            # Palace colonnade + onion dome silhouette
+            pygame.draw.rect(far, (10, 18, 54, 175), (x, 200, 96, 210))
+            for px in range(x + 10, x + 86, 22):
+                pygame.draw.rect(far, (24, 38, 92, 170), (px, 215, 8, 195))
+            pygame.draw.ellipse(far, (14, 24, 68, 185), (x + 12, 145, 72, 75))
+            pygame.draw.polygon(far, (245, 204, 96, 150), [(x + 48, 125), (x + 42, 148), (x + 54, 148)])
+
+    BGS[name] = bg
+    FARS[name] = far
+
+```
+
+---
+
+### 2. Upgraded `sprites.py` (Expressive Procedural Poses + PNG Sheet/Frame Loader)
+
+This keeps your existing PNG frame loading (`<name>_<i>.png`) and adds support for **horizontal sprite sheets** (`<name>_sheet.png`) alongside dramatically more expressive procedural poses for Aladdin (`idle`, `run`, `jump`, `fall`, `attack1`–`3`, `charge`, `parry`, `roll`, `stealth`, `hurt`), guards, bats, mages, the boss, and gems/pickups.
+
+```python
+"""sprites.py — Sprite sheet & frame loader with expressive procedural fallback."""
+
+import os
+import math
+import pygame
+
+from config import SPRITE_DIR, screen
+from save import SAVE
+
+os.makedirs(SPRITE_DIR, exist_ok=True)
+
+SPRITE_FRAMES = {
+    "hero_idle": 4, "hero_run": 6, "hero_jump": 2, "hero_fall": 2,
+    "hero_land": 2, "hero_attack1": 5, "hero_attack2": 5, "hero_attack3": 6,
+    "hero_charge": 6, "hero_parry": 3, "hero_roll": 5, "hero_hurt": 3,
+    "hero_death": 5, "hero_stealth": 3,
+    "guard_walk": 4, "guard_telegraph": 2, "guard_attack": 3,
+    "bat_hover": 4, "bat_dive": 2,
+    "mage_walk": 4, "mage_charge": 4, "mage_fire": 2,
+    "boss_idle": 4, "boss_charge": 4, "boss_fire": 2, "boss_teleport": 3,
+    "gem": 8, "apple": 1, "heart": 1, "ember": 1,
+}
+
+
+def _draw_hero_frame(s, name, i, count):
+    t_norm = i / max(1, count - 1)
+
+    if name == "hero_roll":
+        angle = i * (2 * math.pi / max(1, count))
+        pygame.draw.circle(s, (24, 105, 110), (32, 36), 17)
+        pygame.draw.circle(s, (48, 175, 175), (32, 36), 15, 2)
+        pygame.draw.circle(s, (232, 180, 128), (32 + int(math.cos(angle) * 7), 36 + int(math.sin(angle) * 7)), 6)
+        pygame.draw.arc(s, (250, 210, 95), (12, 16, 40, 40), angle, angle + 2.0, 3)
+        return
+
+    bob = int(math.sin(i * 1.4) * 2) if name in ("hero_idle", "hero_run", "hero_stealth") else 0
+    if name == "hero_jump":
+        bob = -3
+    elif name == "hero_fall":
+        bob = 2
+    elif name == "hero_hurt":
+        bob = 1
+
+    lean = 0
+    if name == "hero_run":
+        lean = 4
+    elif name.startswith("hero_attack"):
+        lean = 6
+    elif name == "hero_hurt":
+        lean = -5
+
+    # Back & front legs
+    stride = int(math.sin(i * (math.pi * 2 / max(1, count))) * 8) if name == "hero_run" else 0
+    if name in ("hero_jump", "hero_fall"):
+        leg_l = (23, 41, 8, 12)
+        leg_r = (35, 38, 8, 11)
+    else:
+        leg_l = (23 + stride, 44, 8, 15)
+        leg_r = (34 - stride, 44, 8, 15)
+
+    pygame.draw.rect(s, (205, 205, 200), leg_l, border_radius=3)
+    pygame.draw.rect(s, (242, 242, 238), leg_r, border_radius=3)
+
+    # Vest, sash & scarf tail
+    tx = 20 + lean
+    ty = 24 + bob
+    pygame.draw.rect(s, (34, 136, 138), (tx, ty, 24, 21), border_radius=4)
+    pygame.draw.rect(s, (58, 172, 172), (tx + 2, ty + 2, 20, 5), border_radius=2)
+    pygame.draw.rect(s, (238, 196, 82), (tx + 2, ty + 15, 20, 4))  # gold sash
+    # Flowing red-orange scarf
+    scarf_wave = int(math.sin(i * 1.1) * 4)
+    pygame.draw.polygon(
+        s, (232, 124, 36),
+        [(tx + 2, ty + 4), (tx - 14, ty + 1 + scarf_wave), (tx - 12, ty + 9 + scarf_wave), (tx + 2, ty + 9)]
+    )
+
+    # Head, dark hair & green fez/cap
+    hx = 32 + lean
+    hy = 15 + bob
+    pygame.draw.circle(s, (232, 180, 128), (hx, hy), 9)
+    pygame.draw.circle(s, (42, 28, 26), (hx - 1, hy - 3), 9, draw_top_right=True, draw_top_left=True)
+    pygame.draw.rect(s, (54, 194, 92), (hx - 8, hy - 12, 16, 5), border_radius=2)
+    pygame.draw.rect(s, (25, 25, 30), (hx + 3, hy - 1, 2, 3))
+
+    # State-specific weapon / aura effects
+    if name.startswith("hero_attack"):
+        tier = 3 if name.endswith("3") else (2 if name.endswith("2") else 1)
+        reach = 14 + tier * 3 + int(t_norm * 5)
+        # Scimitar blade & gold hilt
+        pygame.draw.line(s, (240, 200, 80), (hx + 8, hy + 12), (hx + 14, hy + 10), 4)
+        pygame.draw.line(s, (245, 248, 255), (hx + 14, hy + 10), (hx + 14 + reach, hy + 4 - tier * 2), 4)
+        # Slash arc
+        arc_color = (255, 235, 130) if tier < 3 else (120, 240, 255)
+        pygame.draw.arc(s, arc_color, (24, 8, 36, 44), -0.9, 1.0, 2 + tier)
+    elif name == "hero_parry":
+        pygame.draw.circle(s, (180, 240, 255), (hx + 14, hy + 12), 14, 3)
+    elif name == "hero_charge":
+        r_orb = 5 + int(t_norm * 7)
+        pygame.draw.circle(s, (255, 205, 70), (hx + 15, hy + 10), r_orb, 2)
+    elif name == "hero_stealth":
+        pygame.draw.circle(s, (90, 215, 255, 85), (32, 32), 25, 2)
+        s.set_alpha(130)
+    elif name == "hero_hurt":
+        flash = pygame.Surface((64, 64), pygame.SRCALPHA)
+        pygame.draw.circle(flash, (255, 65, 65, 115), (32, 32), 24)
+        s.blit(flash, (0, 0))
+
+
+def make_procedural_frames(name, count):
+    frames = []
+    for i in range(count):
+        s = pygame.Surface((64, 64), pygame.SRCALPHA)
+        if name.startswith("hero"):
+            _draw_hero_frame(s, name, i, count)
+        elif name.startswith("guard"):
+            step = int(math.sin(i * 1.5) * 3) if "walk" in name else 0
+            pygame.draw.rect(s, (42, 48, 76), (22 + step, 42, 8, 16), border_radius=2)
+            pygame.draw.rect(s, (35, 40, 64), (35 - step, 42, 8, 16), border_radius=2)
+            pygame.draw.rect(s, (96, 108, 142), (20, 20, 24, 23), border_radius=3)
+            pygame.draw.rect(s, (215, 175, 65), (20, 32, 24, 4))
+            pygame.draw.circle(s, (224, 174, 124), (32, 13), 8)
+            pygame.draw.rect(s, (138, 148, 178), (22, 3, 20, 7), border_radius=2)
+            if "telegraph" in name:
+                pygame.draw.circle(s, (255, 70, 70, 120), (48, 26), 10)
+            pygame.draw.line(s, (225, 230, 245), (44, 38), (50, 10), 3)
+        elif name.startswith("bat"):
+            flap = int(math.sin(i * 2.1) * 10)
+            pygame.draw.ellipse(s, (68, 34, 92), (25, 24, 14, 18))
+            pygame.draw.polygon(s, (116, 68, 150), [(26, 29), (5, 16 + flap), (10, 34), (25, 36)])
+            pygame.draw.polygon(s, (116, 68, 150), [(38, 29), (59, 16 + flap), (54, 34), (39, 36)])
+            pygame.draw.circle(s, (255, 75, 75), (29, 29), 2)
+            pygame.draw.circle(s, (255, 75, 75), (35, 29), 2)
+        elif name.startswith("mage"):
+            pygame.draw.rect(s, (68, 34, 104), (20, 24, 24, 28), border_radius=4)
+            pygame.draw.circle(s, (224, 174, 124), (32, 15), 8)
+            pygame.draw.polygon(s, (92, 46, 145), [(17, 9), (32, -14), (47, 9)])
+            pygame.draw.line(s, (158, 106, 52), (48, 50), (52, -8), 3)
+            orb_col = (255, 210, 75) if "charge" in name else (140, 90, 225)
+            pygame.draw.circle(s, orb_col, (52, -10), 6)
+        elif name.startswith("boss"):
+            pygame.draw.rect(s, (86, 22, 128), (10, 20, 44, 40), border_radius=6)
+            pygame.draw.circle(s, (226, 176, 126), (32, 19), 11)
+            pygame.draw.polygon(s, (154, 68, 214), [(8, 10), (32, -16), (56, 10)])
+            pygame.draw.circle(s, (255, 205, 65), (54, 30), 8)
+        elif name == "gem":
+            pulse = 1.0 + 0.12 * math.sin(i * 0.8)
+            r_x, r_y = int(12 * pulse), int(15 * pulse)
+            pygame.draw.polygon(s, (110, 238, 255), [(32, 32 - r_y), (32 + r_x, 32), (32, 32 + r_y), (32 - r_x, 32)])
+            pygame.draw.polygon(s, (225, 252, 255), [(32, 32 - r_y + 3), (32 + r_x - 3, 32), (32, 32), (32 - r_x + 3, 32)])
+        elif name == "apple":
+            pygame.draw.circle(s, (210, 38, 42), (32, 34), 13)
+            pygame.draw.circle(s, (255, 110, 105), (27, 29), 4)
+            pygame.draw.line(s, (68, 152, 44), (32, 21), (37, 14), 3)
+        elif name == "heart":
+            pygame.draw.circle(s, (228, 42, 64), (25, 28), 8)
+            pygame.draw.circle(s, (228, 42, 64), (39, 28), 8)
+            pygame.draw.polygon(s, (228, 42, 64), [(17, 31), (47, 31), (32, 51)])
+            pygame.draw.circle(s, (255, 140, 150), (23, 26), 3)
+        elif name == "ember":
+            pygame.draw.circle(s, (255, 130, 35), (32, 32), 7)
+            pygame.draw.circle(s, (255, 235, 130), (32, 32), 3)
+        frames.append(s)
+    return frames
+
+
+def load_sprite_set(name, count):
+    # 1. Optional horizontal sprite sheet: assets/sprites/<name>_sheet.png
+    sheet_path = os.path.join(SPRITE_DIR, f"{name}_sheet.png")
+    if os.path.exists(sheet_path) and count > 0:
+        try:
+            sheet = pygame.image.load(sheet_path).convert_alpha()
+            fw = sheet.get_width() // count
+            fh = sheet.get_height()
+            if fw > 0 and fh > 0:
+                return [sheet.subsurface((idx * fw, 0, fw, fh)).copy() for idx in range(count)]
+        except Exception:
+            pass
+
+    # 2. Individual frames: assets/sprites/<name>_0.png ...
+    frames = []
+    for i in range(count):
+        path = os.path.join(SPRITE_DIR, f"{name}_{i}.png")
+        try:
+            if os.path.exists(path):
+                frames.append(pygame.image.load(path).convert_alpha())
+            else:
+                raise FileNotFoundError
+        except Exception:
+            return make_procedural_frames(name, count)
+    return frames
+
+
+SPRITES = {name: load_sprite_set(name, count) for name, count in SPRITE_FRAMES.items()}
+
+
+def draw_sprite_anim(anim_name, frame_idx, x, y, flip=False, scale=1.0, tint=None):
+    """Draw a sprite animation frame onto the global screen surface."""
+    if not SAVE.get("use_sprites", True):
+        return False
+    frames = SPRITES.get(anim_name)
+    if not frames:
+        return False
+    surf = frames[frame_idx % len(frames)]
+    if flip:
+        surf = pygame.transform.flip(surf, True, False)
+    if scale != 1.0:
+        surf = pygame.transform.scale(
+            surf, (int(surf.get_width() * scale), int(surf.get_height() * scale))
+        )
+    if tint:
+        surf = surf.copy()
+        surf.fill(tint, special_flags=pygame.BLEND_RGBA_MULT)
+    screen.blit(surf, (x, y))
+    return True
+
+```
+
+---
+
+### 3. Upgraded `drawing.py` World & Combat Readability (`draw_world`)
+
+To make in-game action pop even further, add a **sword slash arc** when `g["state"] == "attacking"` and **stone/brick detail** on platforms in `draw_world(g)` (`drawing.py`):
+
+```python
+    for pl in g["platforms"]:
+        rr = pl.move(-cam, 0)
+        pygame.draw.rect(screen, th["platform"], rr, border_radius=3)
+        pygame.draw.rect(screen, th["platform_dark"], rr, 2, border_radius=3)
+        for bx in range(rr.x + 16, rr.right - 8, 24):
+            pygame.draw.line(screen, th["platform_dark"], (bx, rr.y + 4), (bx, rr.bottom - 3), 1)
+        pygame.draw.rect(screen, th["accent"], (rr.x + 2, rr.y, max(0, rr.w - 4), 4))
+
+    # Active sword slash arc in world space
+    if g["state"] == "attacking":
+        dmg = g.get("attack_damage", 1)
+        reach = 64 if dmg >= 3 else (56 if dmg == 2 else 50)
+        arc_rect = pygame.Rect(
+            (p.right - cam - 12) if g["face"] > 0 else (p.left - cam - reach + 12),
+            p.y - 4,
+            reach,
+            p.height + 8,
+        )
+        slash_col = (120, 240, 255) if dmg >= 3 else ((255, 215, 90) if dmg == 2 else (245, 245, 255))
+        pygame.draw.ellipse(screen, slash_col, arc_rect, 3)
+
+```
+
+---
+
+### How to Apply & Verify
+
+1. **Update Theme Backdrops, Poses, and Slash Arc:** themes.py, sprites.py, drawing.py.
+Replace `themes.py` and `sprites.py` with the upgraded versions above, and add the platform masonry lines + sword slash arc in `drawing.py`.
+*Verification:* Run `python smoke_test.py` and `python -m compileall -q .` to verify syntax, imports, and sound keys.
+
+
+2. **Optional: Drop In Custom PNG Art:** assets/sprites/.
+To use hand-drawn or AI-generated art later, place PNGs in `assets/sprites/` named `<anim>_<frame>.png` (e.g., `hero_idle_0.png`) or `<anim>_sheet.png` matching the frame counts in `SPRITE_FRAMES`.
+*Verification:* Toggle `Use Sprites` in Settings (`OFF` vs `ON`) to compare procedural vs. custom sprite rendering.

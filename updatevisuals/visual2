@@ -1,0 +1,231 @@
+The generated key art is a raster image rather than vector source code, so here are two ways to use it directly from the CLI in your Pygame project:
+
+1. **Save the image into `assets/` and render it as your title screen backdrop** (updating `menus.py`).
+2. **Generate a matching procedural 960×540 title backdrop via a standalone CLI Python script** if you want pure code that draws the palace dungeon, glowing lanterns, and Aladdin silhouette without external image files.
+
+---
+
+### Option 1: Use the Generated Key Art in `menus.py` (CLI + Pygame)
+
+Save the image above as `assets/title_art.png` in your repo root (`aladdin2.2/assets/title_art.png`), then update `draw_menu()` in `menus.py` to load, scale to `(W, H)`, and darken it slightly so the menu text stays readable:
+
+```python
+import os
+import pygame
+from config import screen, W, H, DARK, GOLD, WHITE, font, small, big, huge, ASSET_DIR
+from save import SAVE
+
+_TITLE_BG = None
+_TITLE_BG_TRIED = False
+
+
+def _get_title_bg():
+    global _TITLE_BG, _TITLE_BG_TRIED
+    if not _TITLE_BG_TRIED:
+        _TITLE_BG_TRIED = True
+        path = os.path.join(ASSET_DIR, "title_art.png")
+        if os.path.exists(path):
+            try:
+                img = pygame.image.load(path).convert()
+                img = pygame.transform.smoothscale(img, (W, H))
+                shade = pygame.Surface((W, H), pygame.SRCALPHA)
+                shade.fill((10, 8, 24, 115))
+                img.blit(shade, (0, 0))
+                _TITLE_BG = img
+            except Exception:
+                _TITLE_BG = None
+    return _TITLE_BG
+
+
+def draw_menu(g):
+    bg = _get_title_bg()
+    if bg is not None:
+        screen.blit(bg, (0, 0))
+    else:
+        screen.fill(DARK)
+        for i in range(40):
+            x = (i * 57 + g["tick"]) % W
+            y = (i * 41 + g["tick"] * 2) % H
+            pygame.draw.circle(screen, (40 + i % 30, 30, 80), (x, y), 2)
+
+    t = huge.render("ALADDIN", True, GOLD)
+    screen.blit(t, t.get_rect(center=(W // 2, 90)))
+    s = big.render("TACTICS OF THE DESERT", True, WHITE)
+    screen.blit(s, s.get_rect(center=(W // 2, 150)))
+
+    if SAVE["unlocked"] > 1:
+        opts = ["CONTINUE", "NEW GAME", "LEVEL SELECT", "ACHIEVEMENTS",
+                "REPLAYS", "CONTROLS", "SETTINGS", "QUIT"]
+    else:
+        opts = ["NEW GAME", "LEVEL SELECT", "ACHIEVEMENTS",
+                "REPLAYS", "CONTROLS", "SETTINGS", "QUIT"]
+
+    for i, opt in enumerate(opts):
+        sel = i == g["menu_idx"]
+        col = GOLD if sel else (220, 220, 220)
+        y = 220 + i * 38
+        if sel:
+            pygame.draw.rect(screen, (60, 40, 100), (W // 2 - 180, y - 18, 360, 34))
+            pygame.draw.rect(screen, GOLD, (W // 2 - 180, y - 18, 360, 34), 2)
+        tt = font.render(opt, True, col)
+        screen.blit(tt, tt.get_rect(center=(W // 2, y)))
+
+    sub = small.render("Arrows/Stick to move   Enter/A to select   Q quit", True, (200, 200, 220))
+    screen.blit(sub, sub.get_rect(center=(W // 2, H - 30)))
+
+```
+
+---
+
+### Option 2: CLI Script to Generate Procedural Key Art (`generate_title_art.py`)
+
+If you want a pure-code CLI script that renders a 960×540 desert palace dungeon scene with stone arches, chains, glowing lanterns, and Aladdin holding a gleaming scimitar directly to `assets/title_art.png`:
+
+```python
+#!/usr/bin/env python3
+"""
+CLI generator for Aladdin: Tactics of the Desert title key-art.
+Usage:
+    python generate_title_art.py --out assets/title_art.png --width 960 --height 540
+"""
+
+import argparse
+import math
+import os
+import random
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+import pygame
+
+
+def draw_glow(surf, cx, cy, radius, color):
+    g = pygame.Surface((radius * 2, radius * 2), pygame.SRCALPHA)
+    for r in range(radius, 0, -2):
+        alpha = int(38 * (1 - r / radius) ** 1.6)
+        pygame.draw.circle(g, (*color, alpha), (radius, radius), r)
+    surf.blit(g, (cx - radius, cy - radius), special_flags=pygame.BLEND_RGBA_ADD)
+
+
+def draw_lantern(surf, x, y, scale=1.0):
+    draw_glow(surf, x, y, int(115 * scale), (255, 175, 65))
+    w, h = int(14 * scale), int(26 * scale)
+    pygame.draw.line(surf, (45, 32, 24), (x, y - int(55 * scale)), (x, y - h // 2 - 4), max(1, int(2 * scale)))
+    pygame.draw.polygon(
+        surf, (80, 50, 25),
+        [(x - w, y - h // 2), (x + w, y - h // 2), (x + int(w * 0.7), y + h // 2), (x - int(w * 0.7), y + h // 2)],
+    )
+    pygame.draw.polygon(
+        surf, (255, 210, 95),
+        [(x - int(w * 0.65), y - int(h * 0.35)), (x + int(w * 0.65), y - int(h * 0.35)),
+         (x + int(w * 0.45), y + int(h * 0.35)), (x - int(w * 0.45), y + int(h * 0.35))],
+    )
+    pygame.draw.circle(surf, (255, 248, 210), (x, y), max(2, int(4 * scale)))
+
+
+def draw_hero_silhouette(surf, cx, cy, scale=1.0):
+    s = scale
+    # Flowing scarf
+    pygame.draw.polygon(
+        surf, (210, 110, 35),
+        [(cx - int(8 * s), cy - int(48 * s)),
+         (cx + int(78 * s), cy - int(62 * s)),
+         (cx + int(95 * s), cy - int(48 * s)),
+         (cx + int(10 * s), cy - int(36 * s))],
+    )
+    # Legs & harem trousers
+    pygame.draw.polygon(
+        surf, (215, 208, 195),
+        [(cx - int(22 * s), cy - int(10 * s)), (cx + int(18 * s), cy - int(10 * s)),
+         (cx + int(34 * s), cy + int(56 * s)), (cx + int(14 * s), cy + int(58 * s)),
+         (cx, cy + int(18 * s)), (cx - int(26 * s), cy + int(56 * s)), (cx - int(44 * s), cy + int(52 * s))],
+    )
+    # Vest & torso
+    pygame.draw.polygon(
+        surf, (135, 32, 48),
+        [(cx - int(22 * s), cy - int(58 * s)), (cx + int(18 * s), cy - int(58 * s)),
+         (cx + int(22 * s), cy - int(10 * s)), (cx - int(22 * s), cy - int(10 * s))],
+    )
+    pygame.draw.rect(surf, (210, 165, 65), (cx - int(20 * s), cy - int(16 * s), int(40 * s), int(8 * s)))
+    # Head & turban
+    pygame.draw.circle(surf, (205, 152, 108), (cx - int(2 * s), cy - int(74 * s)), int(14 * s))
+    pygame.draw.ellipse(surf, (220, 205, 175), (cx - int(20 * s), cy - int(96 * s), int(36 * s), int(22 * s)))
+    pygame.draw.ellipse(surf, (185, 50, 60), (cx - int(6 * s), cy - int(112 * s), int(12 * s), int(20 * s)))
+    # Raised arm + curved scimitar
+    pygame.draw.line(surf, (205, 152, 108), (cx - int(20 * s), cy - int(50 * s)), (cx - int(58 * s), cy - int(44 * s)), int(8 * s))
+    blade_pts = [
+        (cx - int(58 * s), cy - int(46 * s)),
+        (cx - int(76 * s), cy - int(92 * s)),
+        (cx - int(72 * s), cy - int(126 * s)),
+        (cx - int(56 * s), cy - int(94 * s)),
+        (cx - int(50 * s), cy - int(46 * s)),
+    ]
+    pygame.draw.polygon(surf, (225, 235, 248), blade_pts)
+    draw_glow(surf, cx - int(66 * s), cy - int(84 * s), int(45 * s), (255, 225, 150))
+
+
+def build_art(width, height):
+    pygame.init()
+    surf = pygame.Surface((width, height))
+    rng = random.Random(42)
+
+    # Deep dungeon gradient
+    for y in range(height):
+        t = y / max(1, height - 1)
+        col = (int(14 + 26 * t), int(12 + 18 * t), int(24 + 22 * t))
+        pygame.draw.line(surf, col, (0, y), (width, y))
+
+    # Stone arches & columns
+    for idx, ax in enumerate(range(int(width * 0.08), width, int(width * 0.28))):
+        aw = int(width * 0.24)
+        pygame.draw.rect(surf, (28, 22, 34), (ax, int(height * 0.14), 26, int(height * 0.78)))
+        pygame.draw.arc(surf, (44, 34, 48), (ax, int(height * 0.04), aw, int(height * 0.34)), 0, math.pi, 18)
+
+    # Stone floor
+    floor_y = int(height * 0.80)
+    pygame.draw.rect(surf, (24, 19, 26), (0, floor_y, width, height - floor_y))
+    for _ in range(90):
+        px = rng.randint(0, width)
+        py = rng.randint(floor_y, height - 4)
+        pygame.draw.ellipse(surf, (52, 42, 48), (px, py, rng.randint(18, 55), 5))
+
+    # Hanging lanterns at varying depths
+    lanterns = [
+        (int(width * 0.20), int(height * 0.32), 1.05),
+        (int(width * 0.30), int(height * 0.24), 0.65),
+        (int(width * 0.46), int(height * 0.28), 0.80),
+        (int(width * 0.72), int(height * 0.38), 0.60),
+        (int(width * 0.88), int(height * 0.24), 1.15),
+    ]
+    for lx, ly, sc in lanterns:
+        draw_lantern(surf, lx, ly, sc)
+
+    # Center hero
+    draw_hero_silhouette(surf, int(width * 0.52), int(height * 0.68), scale=min(width / 960, height / 540) * 1.35)
+    return surf
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", default="assets/title_art.png")
+    parser.add_argument("--width", type=int, default=960)
+    parser.add_argument("--height", type=int, default=540)
+    args = parser.parse_args()
+
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
+    art = build_art(args.width, args.height)
+    pygame.image.save(art, args.out)
+    print(f"Saved {args.out} ({args.width}x{args.height})")
+
+
+if __name__ == "__main__":
+    main()
+
+```
+
+Run it from your terminal inside `aladdin2.2/`:
+
+```bash
+python generate_title_art.py --out assets/title_art.png
+python aladdin.py
+
+```
