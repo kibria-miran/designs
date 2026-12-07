@@ -8,7 +8,7 @@ import pygame
 
 from config import (
     screen, W, H, DARK, GOLD, RED, GREEN, BLUE, WHITE,
-    font, small, tiny, big, huge, ASSET_DIR,
+    font, small, tiny, big, huge, ASSET_DIR, ENDLESS_KILL_GOAL,
 )
 from save import SAVE, ACHIEVEMENTS, TOAST
 from drawing import draw_toast
@@ -58,15 +58,15 @@ def draw_menu(g):
             y = (i * 41 + g["tick"] * 2) % H
             pygame.draw.circle(screen, (40 + i % 30, 30, 80), (x, y), 2)
 
-    _draw_shadow_text(screen, "ALADDIN", huge, GOLD, (W // 2, 88), offset=(3, 4))
-    _draw_shadow_text(screen, "TACTICS OF THE DESERT", big, WHITE, (W // 2, 148), offset=(2, 3))
+    _draw_shadow_text(screen, "DESERT ROGUE", huge, GOLD, (W // 2, 88), offset=(3, 4))
+    _draw_shadow_text(screen, "ENDLESS SANDS", big, WHITE, (W // 2, 148), offset=(2, 3))
 
     if SAVE["unlocked"] > 1:
         opts = ["CONTINUE", "NEW GAME", "LEVEL SELECT", "ACHIEVEMENTS",
-                "REPLAYS", "CONTROLS", "SETTINGS", "QUIT"]
+                "REPLAYS", "CONTROLS", "SETTINGS", "ENDLESS RUN", "QUIT"]
     else:
         opts = ["NEW GAME", "LEVEL SELECT", "ACHIEVEMENTS",
-                "REPLAYS", "CONTROLS", "SETTINGS", "QUIT"]
+                "REPLAYS", "CONTROLS", "SETTINGS", "ENDLESS RUN", "QUIT"]
 
     panel_h = len(opts) * 35 + 18
     panel_y = 186
@@ -97,38 +97,41 @@ def draw_menu(g):
 def draw_level_select(g):
     screen.fill(DARK)
     t = big.render("SELECT LEVEL", True, GOLD)
-    screen.blit(t, t.get_rect(center=(W // 2, 60)))
+    screen.blit(t, t.get_rect(center=(W // 2, 52)))
 
     grade_cols = {"S": GOLD, "A": GREEN, "B": BLUE, "C": (200, 200, 210)}
     for i, lv in enumerate(LEVELS):
-        y        = 150 + i * 100
+        col_idx  = i // 3
+        row_idx  = i % 3
+        card_x   = 55 + col_idx * 445
+        card_y   = 105 + row_idx * 116
         unlocked = i + 1 <= SAVE["unlocked"]
         th       = THEMES[lv["theme"]]
-        card     = pygame.Rect(W // 2 - 280, y - 40, 560, 80)
+        card     = pygame.Rect(card_x, card_y, 405, 96)
         pygame.draw.rect(screen, th["brick"],    card, border_radius=6)
         pygame.draw.rect(screen, th["platform"], card, 3, border_radius=6)
-        col = GOLD if unlocked else (100, 100, 100)
+        col = GOLD if unlocked else (110, 110, 120)
         tt  = font.render(f"{i + 1}. {lv['name']}", True, col)
-        screen.blit(tt, (W // 2 - 260, y - 30))
+        screen.blit(tt, (card.x + 16, card.y + 14))
         lvl_key   = str(i + 1)
         best      = SAVE["best_score"].get(lvl_key, 0)
         best_time = SAVE["best_times"].get(lvl_key, 0)
         time_str  = f"  BEST: {best_time:.1f}s" if best_time > 0 else ""
         st = small.render(
             f"{'BEST: ' + str(best) if unlocked else 'LOCKED'}{time_str}",
-            True, (200, 200, 200))
-        screen.blit(st, (W // 2 - 260, y + 5))
+            True, (210, 210, 220))
+        screen.blit(st, (card.x + 16, card.y + 52))
 
         grade = SAVE.get("grades", {}).get(lvl_key)
         if unlocked and grade:
-            badge = pygame.Rect(card.right - 68, y - 24, 48, 48)
+            badge = pygame.Rect(card.right - 60, card.y + 24, 44, 44)
             gcol  = grade_cols.get(grade, WHITE)
             pygame.draw.rect(screen, (18, 14, 40), badge, border_radius=6)
             pygame.draw.rect(screen, gcol, badge, 2, border_radius=6)
             gt = font.render(grade, True, gcol)
             screen.blit(gt, gt.get_rect(center=badge.center))
 
-        if i == g["menu_idx"]:
+        if i == g.get("menu_idx", 0):
             pygame.draw.rect(screen, GOLD, card, 3, border_radius=6)
 
     sub = small.render("Arrows to move   Enter to play   Esc to back", True, (180, 180, 200))
@@ -141,14 +144,18 @@ def draw_achievements(g):
     screen.blit(t, t.get_rect(center=(W // 2, 50)))
 
     keys = list(ACHIEVEMENTS.keys())
+    per_col = (len(keys) + 1) // 2
     for i, key in enumerate(keys):
         name, desc = ACHIEVEMENTS[key]
         unlocked   = key in SAVE["achievements"]
-        y   = 110 + i * 32
+        col_idx = i // per_col
+        row_idx = i % per_col
+        x0  = 50 + col_idx * 455
+        y   = 112 + row_idx * 50
         col = GOLD if unlocked else (100, 100, 100)
-        screen.blit(font.render("★" if unlocked else "☆", True, col), (80, y - 8))
-        screen.blit(small.render(name, True, col),              (120, y - 10))
-        screen.blit(tiny.render(desc,  True, (160, 160, 180)),  (120, y + 6))
+        screen.blit(font.render("★" if unlocked else "☆", True, col), (x0, y - 4))
+        screen.blit(small.render(name, True, col),              (x0 + 34, y - 6))
+        screen.blit(tiny.render(desc,  True, (160, 160, 180)),  (x0 + 34, y + 14))
 
     sub = small.render("Esc to back", True, (180, 180, 200))
     screen.blit(sub, sub.get_rect(center=(W // 2, H - 30)))
@@ -286,34 +293,64 @@ def draw_complete(g):
         s.fill((60, 0, 0, min(160, g["defeat_t"] * 3)))
         screen.blit(s, (0, 0))
 
-    msg = ("CAMPAIGN COMPLETE!" if win and g["level"] == 2
-           else ("LEVEL COMPLETE!" if win else "GAME OVER"))
+    last_idx = len(LEVELS) - 1
+    endless = bool(g.get("endless_mode"))
+    if endless:
+        msg = "ENDLESS RUN COMPLETE!" if win else "RUN OVER"
+    else:
+        msg = ("CAMPAIGN COMPLETE!" if win and g["level"] == last_idx
+               else ("LEVEL COMPLETE!" if win else "GAME OVER"))
     col = GOLD if win else (255, 80, 80)
-    t   = huge.render(msg, True, col)
+    heading_font = huge
+    if heading_font.size(msg)[0] > W - 80:
+        heading_font = big
+    if heading_font.size(msg)[0] > W - 80:
+        heading_font = font
+    t = heading_font.render(msg, True, col)
     screen.blit(t, t.get_rect(center=(W // 2, 80)))
 
     lines = [
         f"Time: {g['elapsed']:.2f}s",
         f"Score: {g['score']}",
         f"Best Combo: x{g['best_combo']}",
-        f"Gems: {g['gems_collected']}/{g['gems_total']}",
-        f"Kills: {g['kills']}",
+        (f"Gems: {g['gems_collected']}" if endless
+         else f"Gems: {g['gems_collected']}/{g['gems_total']}"),
+        f"Kills: {g['kills']}" + (f"/{ENDLESS_KILL_GOAL}" if endless else ""),
         f"Damage Taken: {g['damage_taken']}",
     ]
+    if endless and win:
+        lines.append(f"Bosses Defeated: {g.get('endless_bosses', 0)}")
     if win:
+        if g.get("stealth_bonus"):
+            lines.append("No-Alarm Stealth Bonus: +1000")
         # Remaining-life bonus is already included in g["score"] at level exit.
         lines.append(f"FINAL: {g['score']}")
-        grade = ("S" if g["damage_taken"] == 0
-                 else ("A" if g["damage_taken"] < 2
-                       else ("B" if g["damage_taken"] < 4 else "C")))
-        lines.append(f"Grade: {grade}")
+        if endless:
+            lines.append(f"High Score: {g.get('high_score', g['score'])}")
+        else:
+            grade = ("S" if g["damage_taken"] == 0
+                     else ("A" if g["damage_taken"] < 2
+                           else ("B" if g["damage_taken"] < 4 else "C")))
+            lines.append(f"Grade: {grade}")
+
+    panel_top = 148
+    panel_h = len(lines) * 26 + 24
+    panel = pygame.Surface((460, panel_h), pygame.SRCALPHA)
+    panel.fill((8, 6, 18, 185))
+    screen.blit(panel, panel.get_rect(center=(W // 2, panel_top + panel_h // 2)))
+    pygame.draw.rect(
+        screen, (90, 70, 40),
+        (W // 2 - 230, panel_top, 460, panel_h), 1, border_radius=6)
 
     for i, ln in enumerate(lines):
         tt = small.render(ln, True, WHITE)
-        screen.blit(tt, tt.get_rect(center=(W // 2, 200 + i * 28)))
+        screen.blit(tt, tt.get_rect(center=(W // 2, panel_top + 24 + i * 26)))
 
-    opts = (("Enter: NEXT  R: REPLAY  Esc: MENU"
-             if g["level"] < 2 else "R: REPLAY  Esc: MENU") if win
-            else "R: RETRY  Esc: MENU")
+    if endless:
+        opts = "R / Enter: NEW RUN   Esc: MENU"
+    else:
+        opts = (("Enter: NEXT  R: REPLAY  Esc: MENU"
+                 if g["level"] < last_idx else "Enter: ENDING  R: REPLAY  Esc: MENU") if win
+                else "R: RETRY  Esc: MENU")
     tt = small.render(opts, True, (200, 200, 200))
     screen.blit(tt, tt.get_rect(center=(W // 2, H - 60)))

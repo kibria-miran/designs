@@ -29,6 +29,15 @@ def _on_floor(g):
     for pl in g["platforms"]:
         if pl.top == p.bottom and p.right > pl.left and p.left < pl.right:
             return True
+    for cp in g.get("collapsing_platforms", ()):
+        if cp["state"] != "fallen":
+            pl = cp["rect"]
+            if pl.top == p.bottom and p.right > pl.left and p.left < pl.right:
+                return True
+    for mp in g.get("moving_platforms", ()):
+        pl = mp["rect"]
+        if pl.top == p.bottom and p.right > pl.left and p.left < pl.right:
+            return True
     return False
 
 
@@ -127,8 +136,10 @@ def trigger_player_action(g, action):
         g["parry_resolved"] = False
         g["parry_cd"] = 30
         play("parry")
-    elif action == "apple" and g["apples"] > 0:
-        g["apples"] -= 1
+    elif action == "apple" and (g["apples"] > 0 or g.get("endless_mode")):
+        # Endless Runs have unlimited apple ammo.
+        if not g.get("endless_mode"):
+            g["apples"] -= 1
         g["shots"].append([g["p"].centerx, g["p"].y + 20, g["face"]])
         play("throw")
     elif action == "roll" and g["roll_cd"] <= 0 and _on_floor(g) and g["state"] == "idle":
@@ -138,8 +149,11 @@ def trigger_player_action(g, action):
         g["inv"] = 15
         play("roll")
     elif action == "stealth" and g["stealth"] <= 0:
-        g["stealth"] = STEALTH_FRAMES
-        play("stealth")
+        if g.get("stealth_unlocked", True):
+            g["stealth"] = STEALTH_FRAMES
+            play("stealth")
+        else:
+            play("block")
 
 
 class Replay:
@@ -169,15 +183,16 @@ class Replay:
 
     def to_dict(self):
         return {
-            "level":       self.level,
-            "seed":        self.seed,
-            "duration":    time.time() - self.start_time,
-            "frame_count": self.frame,
-            "events":      self.events,
-            "snapshots":   self.pose_snapshots,
-            "result":      self.result,
-            "stats":       self.final_stats,
-            "date":        time.strftime("%Y-%m-%d %H:%M"),
+            "level":        self.level,
+            "seed":         self.seed,
+            "duration":     time.time() - self.start_time,
+            "frame_count":  self.frame,
+            "events":       self.events,
+            "snapshots":    self.pose_snapshots,
+            "result":       self.result,
+            "stats":        self.final_stats,
+            "endless_mode": self.final_stats.get("endless_mode", False),
+            "date":         time.strftime("%Y-%m-%d %H:%M"),
         }
 
 

@@ -19,7 +19,10 @@ SPRITE_FRAMES = {
     "guard_walk": 4, "guard_telegraph": 2, "guard_attack": 3,
     "bat_hover": 4, "bat_dive": 2,
     "mage_walk": 4, "mage_charge": 4, "mage_fire": 2,
+    "archer_walk": 4, "archer_charge": 4, "archer_fire": 2,
+    "brute_walk": 4, "brute_telegraph": 2, "brute_attack": 3, "brute_stagger": 2,
     "boss_idle": 4, "boss_charge": 4, "boss_fire": 2, "boss_teleport": 3,
+    "boss_telegraph": 2, "boss_attack": 3, "boss_stagger": 2,
     "gem": 8, "apple": 1, "heart": 1, "ember": 1,
 }
 
@@ -64,18 +67,12 @@ def _draw_hero_frame(s, name, i, count):
     pygame.draw.rect(s, (205, 205, 200), leg_l, border_radius=3)
     pygame.draw.rect(s, (242, 242, 238), leg_r, border_radius=3)
 
-    # Vest, sash & scarf tail
+    # Vest and gold sash
     tx = 20 + lean
     ty = 24 + bob
     pygame.draw.rect(s, (34, 136, 138), (tx, ty, 24, 21), border_radius=4)
     pygame.draw.rect(s, (58, 172, 172), (tx + 2, ty + 2, 20, 5), border_radius=2)
     pygame.draw.rect(s, (238, 196, 82), (tx + 2, ty + 15, 20, 4))  # gold sash
-    # Flowing red-orange scarf
-    scarf_wave = int(math.sin(i * 1.1) * 4)
-    pygame.draw.polygon(
-        s, (232, 124, 36),
-        [(tx + 2, ty + 4), (tx - 14, ty + 1 + scarf_wave), (tx - 12, ty + 9 + scarf_wave), (tx + 2, ty + 9)],
-    )
 
     # Head, dark hair & green fez/cap
     hx = 32 + lean
@@ -84,6 +81,17 @@ def _draw_hero_frame(s, name, i, count):
     pygame.draw.circle(s, (42, 28, 26), (hx - 1, hy - 3), 9, draw_top_right=True, draw_top_left=True)
     pygame.draw.rect(s, (54, 194, 92), (hx - 8, hy - 12, 16, 5), border_radius=2)
     pygame.draw.rect(s, (25, 25, 30), (hx + 3, hy - 1, 2, 3))
+
+    # Always-visible short sword in hand (non-attack states)
+    if not name.startswith("hero_attack") and name not in ("hero_roll", "hero_parry"):
+        sword_x = hx + 9
+        sword_y = hy + 18 + bob
+        pygame.draw.rect(s, (110, 70, 30), (sword_x - 1, sword_y - 2, 3, 5))
+        pygame.draw.rect(s, (240, 200, 80), (sword_x - 3, sword_y + 3, 7, 2))
+        pygame.draw.line(s, (245, 248, 255), (sword_x, sword_y + 5),
+                         (sword_x + 1, sword_y + 14), 2)
+        pygame.draw.line(s, (180, 190, 210), (sword_x + 1, sword_y + 5),
+                         (sword_x + 2, sword_y + 14), 1)
 
     # State-specific weapon / aura effects
     if name.startswith("hero_attack"):
@@ -141,6 +149,28 @@ def make_procedural_frames(name, count):
             pygame.draw.line(s, (158, 106, 52), (48, 54), (52, 8), 3)
             orb_col = (255, 210, 75) if "charge" in name else (140, 90, 225)
             pygame.draw.circle(s, orb_col, (52, 6), 5)
+        elif name.startswith("archer"):
+            step = int(math.sin(i * 1.5) * 3) if "walk" in name else 0
+            pygame.draw.rect(s, (74, 52, 36), (23 + step, 42, 7, 16), border_radius=2)
+            pygame.draw.rect(s, (62, 42, 28), (34 - step, 42, 7, 16), border_radius=2)
+            pygame.draw.rect(s, (164, 118, 58), (21, 21, 22, 22), border_radius=3)
+            pygame.draw.circle(s, (224, 174, 124), (32, 14), 8)
+            pygame.draw.polygon(s, (186, 138, 62), [(21, 12), (32, 2), (43, 12)])
+            pygame.draw.arc(s, (130, 78, 34), (38, 16, 14, 30), -1.2, 1.2, 3)
+            if "charge" in name:
+                pygame.draw.line(s, (240, 220, 140), (36, 31), (52, 31), 2)
+        elif name.startswith("brute"):
+            step = int(math.sin(i * 1.3) * 2) if "walk" in name else 0
+            pygame.draw.rect(s, (46, 38, 44), (17 + step, 42, 11, 18), border_radius=3)
+            pygame.draw.rect(s, (38, 30, 36), (35 - step, 42, 11, 18), border_radius=3)
+            pygame.draw.rect(s, (124, 46, 46), (14, 16, 36, 28), border_radius=5)
+            pygame.draw.rect(s, (215, 175, 70), (14, 34, 36, 5))
+            pygame.draw.circle(s, (218, 166, 118), (32, 11), 9)
+            pygame.draw.rect(s, (88, 92, 110), (20, 2, 24, 8), border_radius=2)
+            if "stagger" not in name:
+                pygame.draw.rect(s, (150, 158, 178), (44, 18, 10, 28), border_radius=3)
+            if "telegraph" in name:
+                pygame.draw.circle(s, (255, 80, 60, 130), (50, 24), 10)
         elif name.startswith("boss"):
             pygame.draw.rect(s, (86, 22, 128), (10, 30, 44, 32), border_radius=6)
             pygame.draw.rect(s, (220, 175, 65), (12, 46, 40, 4))

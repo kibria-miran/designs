@@ -12,7 +12,7 @@ from config import (
     ROLL_FRAMES, ROLL_CD, ROLL_SPEED, STEALTH_FRAMES,
     CHARGE_MAX, GROUND,
 )
-from entities import on_floor, aabb, clamp
+from entities import on_floor, iter_solid_platforms, aabb, clamp
 from replay_sys import INPUT, trigger_player_action
 from audio import play
 from anim import spawn_effect
@@ -88,13 +88,9 @@ def update_player(g):
         p.x += dx * (speed * 0.3)
     else:
         p.x += dx * speed
-    p.x = clamp(p.x, 0, g["world"] - p.w)
-
-    # Scarf trail
-    if g["vy"] != 0 or dx:
-        g["scarf"].insert(0, (p.x + 8, p.y + 26))
-        if len(g["scarf"]) > 6:
-            g["scarf"].pop()
+    # Endless mode also allows walking back through already-generated chunks.
+    left_limit = 0
+    p.x = clamp(p.x, left_limit, g["world"] - p.w)
 
     # ------------------------------------------------------------------
     # Vertical movement / gravity
@@ -111,7 +107,7 @@ def update_player(g):
             g["vy"] = 0
             landed = True
         else:
-            for pl in g["platforms"]:
+            for pl in iter_solid_platforms(g):
                 if (prev_bottom <= pl.top <= p.bottom and
                         p.right > pl.left and p.left < pl.right):
                     p.bottom = pl.top
@@ -123,6 +119,7 @@ def update_player(g):
             g["state"] = "idle"
             spawn_effect(g, "hit", p.centerx, p.bottom - 4, life=12)
             play("land")
+    g["on_ground"] = landed or (g["vy"] == 0 and p.bottom == GROUND and any(p.right > left and p.left < right for left, right in g.get("ground_segments", [(0, g["world"])])))
 
     # ------------------------------------------------------------------
     # State timers

@@ -21,9 +21,18 @@ ANIM = {
         "idle":    (2, 20), "walk":    (4, 10), "charge": (4, 5), "fire":    (2, 4),
         "recover": (2,  8), "hurt":    (2,  4), "die":    (4, 6),
     },
+    "archer": {
+        "idle":    (2, 20), "walk":    (4, 10), "charge": (4, 6), "fire":    (2, 4),
+        "recover": (2,  8), "hurt":    (2,  4), "die":    (4, 6),
+    },
+    "brute": {
+        "idle":    (2, 20), "walk":    (4, 10), "telegraph": (2, 6),
+        "attack":  (3,  4), "stagger": (2,  6), "hurt":      (2, 4), "die": (4, 6),
+    },
     "boss": {
         "idle":    (4, 10), "charge":  (4, 5), "fire":      (2, 4),
-        "teleport":(3,  5), "hurt":    (2, 4), "die":       (5, 8),
+        "teleport":(3,  5), "telegraph": (2, 5), "attack":  (3, 4),
+        "stagger": (2,  6), "hurt":    (2, 4), "die":       (5, 8),
     },
 }
 

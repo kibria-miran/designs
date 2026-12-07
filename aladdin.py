@@ -1,6 +1,6 @@
 """
-Aladdin: Tactics of the Desert
-===============================
+Desert Rogue: Endless Sands
+===========================
 Entry point.  Run:  python aladdin.py
 """
 
@@ -8,11 +8,16 @@ import sys
 import time
 import pygame
 
-from config import clock, FPS, JOYSTICKS, screen, W, H
+from config import clock, FPS, JOYSTICKS, screen, W, H, ENDLESS_KILL_GOAL
 from save import SAVE, write_save, unlock_achievement
 from audio import play, play_music, apply_volumes, CURRENT_MUSIC
 from levels import LEVELS
-from entities import new_game, aabb, clamp
+from entities import (
+    new_game, new_endless_game, update_endless_level,
+    respawn_at_safe_chunk, save_high_score, finish_endless_run,
+    aabb, clamp,
+)
+from level_gen import generate_run_seed
 from replay_sys import INPUT, Replay, save_replay, list_replays, delete_replay, trigger_player_action
 from player import update_player
 from combat import (
@@ -26,6 +31,8 @@ from menus import (
     draw_replays, draw_settings, draw_controls,
     draw_pause, draw_complete,
 )
+from story import draw_story_card, draw_ending_card
+from difficulty import calculate_score, get_tier_name
 
 
 def main():
@@ -48,7 +55,8 @@ def main():
             if e.type == pygame.JOYBUTTONDOWN and SAVE.get("use_controller", True):
                 btn = e.button
                 if state in ("title", "level_select", "controls",
-                             "settings", "achievements", "replays"):
+                             "settings", "achievements", "replays",
+                             "story", "ending"):
                     if btn == 0:
                         pygame.event.post(pygame.event.Event(
                             pygame.KEYDOWN, key=pygame.K_RETURN))
@@ -74,9 +82,23 @@ def main():
                     play("select")
                     continue
 
+                # Debug key for endless mode: F2 prints chunk count and difficulty
+                if e.key == pygame.K_F2 and state == "play" and g.get("endless_mode"):
+                    info = g["level_gen"].get_debug_info()
+                    print(f"=== Endless Debug Info ===")
+                    print(f"Active chunks: {info['chunks']}")
+                    print(f"Total width: {info['total_width']}")
+                    print(f"Distance: {info['distance']:.0f}")
+                    print(f"Difficulty: {info['difficulty']:.2f} ({get_tier_name(info['distance'])})")
+                    print(f"Gems: {info['gems']}, Kills: {info['kills']}")
+                    print(f"Score: {info['score']}")
+                    print(f"Last safe X: {info['last_safe_x']}")
+                    play("select")
+                    continue
+
                 # ------- TITLE MENU -------
                 if state == "title":
-                    opts = 8 if SAVE["unlocked"] > 1 else 7
+                    opts = 9 if SAVE["unlocked"] > 1 else 8
                     if e.key in (pygame.K_UP, pygame.K_w):
                         g["menu_idx"] = (g["menu_idx"] - 1) % opts
                         play("select")
@@ -94,8 +116,8 @@ def main():
                             # New Game starts the campaign from level one without erasing records.
                             replay = Replay(0)
                             g = new_game(0, "play", replay=replay)
-                            state = "play"
-                            play_music(LEVELS[0]["music"], force=True)
+                            state = "story"
+                            play_music("menu")
                         elif idx == 2:
                             state = "level_select"
                             g["menu_idx"] = 0
@@ -112,6 +134,13 @@ def main():
                             g["settings_idx"]    = 0
                             g["settings_return"] = "title"
                         elif idx == 7:
+                            # Endless Mode (fresh randomized seed each run)
+                            seed = generate_run_seed()
+                            replay = Replay(0, seed=seed)
+                            g = new_endless_game(seed, "play", replay=replay)
+                            state = "play"
+                            play_music("dungeon", force=True)
+                        elif idx == 8:
                             pygame.quit()
                             sys.exit()
                     continue
@@ -144,9 +173,14 @@ def main():
                         replay   = Replay(data["level"], seed=data.get("seed", 0))
                         replay.events          = data.get("events", [])
                         replay.pose_snapshots  = data.get("snapshots", [])
-                        g = new_game(data["level"], "play", replay=replay)
-                        state = "play"
-                        play_music(LEVELS[g["level"]]["music"], force=True)
+                        if data.get("endless_mode", False):
+                            g = new_endless_game(data.get("seed", 0), "play", replay=replay)
+                            state = "play"
+                            play_music("dungeon", force=True)
+                        else:
+                            g = new_game(data["level"], "play", replay=replay)
+                            state = "play"
+                            play_music(LEVELS[g["level"]]["music"], force=True)
                     elif e.key == pygame.K_ESCAPE:
                         state = "title"
                     continue
@@ -199,20 +233,43 @@ def main():
                         state = g["settings_return"]
                     continue
 
+                # ------- STORY / ENDING CARDS -------
+                if state == "story":
+                    if e.key in (pygame.K_RETURN, pygame.K_SPACE):
+                        g["start_time"] = time.time()
+                        state = "play"
+                        play_music(LEVELS[g["level"]]["music"], force=True)
+                    elif e.key == pygame.K_ESCAPE:
+                        state = "title"
+                        g["menu_idx"] = 0
+                        play_music("menu")
+                    continue
+
+                if state == "ending":
+                    if e.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_ESCAPE):
+                        state = "title"
+                        g["menu_idx"] = 0
+                        play_music("menu")
+                    continue
+
                 # ------- LEVEL SELECT -------
                 if state == "level_select":
+                    num_levels = len(LEVELS)
                     if e.key in (pygame.K_UP, pygame.K_w):
-                        g["menu_idx"] = (g["menu_idx"] - 1) % 3
+                        g["menu_idx"] = (g["menu_idx"] - 1) % num_levels
                         play("select")
                     elif e.key in (pygame.K_DOWN, pygame.K_s):
-                        g["menu_idx"] = (g["menu_idx"] + 1) % 3
+                        g["menu_idx"] = (g["menu_idx"] + 1) % num_levels
+                        play("select")
+                    elif e.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+                        g["menu_idx"] = (g["menu_idx"] + 3) % num_levels
                         play("select")
                     elif e.key in (pygame.K_RETURN, pygame.K_SPACE):
                         if g["menu_idx"] + 1 <= SAVE["unlocked"]:
                             replay = Replay(g["menu_idx"])
                             g = new_game(g["menu_idx"], "play", replay=replay)
-                            state = "play"
-                            play_music(LEVELS[g["level"]]["music"], force=True)
+                            state = "story"
+                            play_music("menu")
                     elif e.key == pygame.K_ESCAPE:
                         state = "title"
                         g["menu_idx"] = 0
@@ -230,10 +287,17 @@ def main():
                         if g["pause_idx"] == 0:
                             state = "play"
                         elif g["pause_idx"] == 1:
-                            rp = Replay(g["level"]) if not g["replay_mode"] else None
-                            g  = new_game(g["level"], "play", replay=rp)
+                            if g.get("endless_mode"):
+                                import random
+                                seed = random.randint(0, 2**31 - 1)
+                                rp = Replay(0, seed=seed) if not g["replay_mode"] else None
+                                g = new_endless_game(seed, "play", replay=rp)
+                                play_music("dungeon", force=True)
+                            else:
+                                rp = Replay(g["level"]) if not g["replay_mode"] else None
+                                g  = new_game(g["level"], "play", replay=rp)
+                                play_music(LEVELS[g["level"]]["music"], force=True)
                             state = "play"
-                            play_music(LEVELS[g["level"]]["music"], force=True)
                         elif g["pause_idx"] == 2:
                             state = "settings"
                             g["settings_idx"]    = 0
@@ -248,20 +312,31 @@ def main():
 
                 # ------- COMPLETE SCREEN -------
                 if state == "complete":
+                    if g.get("endless_mode"):
+                        if e.key in (pygame.K_r, pygame.K_RETURN):
+                            import random
+                            seed = random.randint(0, 2**31 - 1)
+                            g = new_endless_game(seed, "play",
+                                                 replay=Replay(0, seed=seed))
+                            state = "play"
+                        elif e.key == pygame.K_ESCAPE:
+                            state = "title"
+                            g["menu_idx"] = 0
+                            play_music("menu")
+                        continue
                     if e.key == pygame.K_r:
                         rp = Replay(g["level"])
                         g  = new_game(g["level"], "play", replay=rp)
                         state = "play"
                         play_music(LEVELS[g["level"]]["music"], force=True)
                     elif e.key == pygame.K_RETURN and g["state_name"] == "win":
-                        if g["level"] + 1 < 3:
+                        if g["level"] + 1 < len(LEVELS):
                             rp = Replay(g["level"] + 1)
                             g  = new_game(g["level"] + 1, "play", replay=rp)
-                            state = "play"
-                            play_music(LEVELS[g["level"]]["music"], force=True)
+                            state = "story"
+                            play_music("menu")
                         else:
-                            state = "title"
-                            g["menu_idx"] = 0
+                            state = "ending"
                             play_music("menu")
                     elif e.key == pygame.K_ESCAPE:
                         state = "title"
@@ -301,10 +376,25 @@ def main():
         # UPDATE
         # -----------------------------------------------------------------------
         if state == "play":
+            keys_pressed = pygame.key.get_pressed()
             if g["replay_mode"]:
                 INPUT.reset()
             else:
-                INPUT.refresh(pygame.key.get_pressed())
+                INPUT.refresh(keys_pressed)
+                # Hold K to continuously throw apples until released.
+                # Cooldown is ~0.33 s between throws (20 frames @ 60 FPS).
+                if keys_pressed[pygame.K_k]:
+                    g["apple_hold_t"] = g.get("apple_hold_t", 0) + 1
+                    if g["apple_hold_t"] == 1 or g["apple_hold_t"] % 20 == 0:
+                        px = g["p"].centerx + g["face"] * 18
+                        py = g["p"].centery - 4
+                        g["shots"].append([px, py, g["face"] * 7.0, -0.8])
+                        play("throw")
+                else:
+                    g["apple_hold_t"] = 0
+
+                # Hold L to raise shield guard / resist damage
+                g["shield_guard"] = bool(keys_pressed[pygame.K_l])
 
             update_player(g)
             update_enemies(g, g["p"])
@@ -330,6 +420,8 @@ def main():
                     g["gems"].remove(gm)
                     g["score"]          += 25
                     g["gems_collected"] += 1
+                    if g.get("endless_mode") and g.get("level_gen"):
+                        g["level_gen"].add_gem()
                     spawn_effect(g, "pickup", gm.centerx, gm.centery, life=25)
                     play("gem")
 
@@ -353,21 +445,45 @@ def main():
                     spawn_effect(g, "pickup", hp.centerx, hp.centery, life=30)
                     play("perfect")
 
+            # Update endless level generation
+            if g.get("endless_mode"):
+                update_endless_level(g)
+                # Update score from distance/gems/kills
+                g["score"] = g["level_gen"].calculate_score(
+                    g["gems_collected"], g["kills"])
+
+                # The run is cleared at the kill goal.
+                if g["kills"] >= ENDLESS_KILL_GOAL and not g.get("endless_finished"):
+                    finish_endless_run(g)
+                    state = "complete"
+                    g["victory_t"] = 0
+                    play("victory_jingle")
+
             # Death
             if g["lives"] <= 0:
-                g["state_name"] = "dead"
-                if g["replay"] and not g["replay_mode"]:
-                    g["replay"].finish("dead", {"score": g["score"], "kills": g["kills"]})
-                    save_replay(g["replay"])
-                state = "complete"
-                g["defeat_t"] = 0
-                write_save(SAVE)
-                play("defeat_sting")
+                if g.get("endless_mode"):
+                    # Respawn at last safe chunk instead of game over
+                    respawn_at_safe_chunk(g)
+                    g["lives"] = 3          # fresh buffer for the next stretch
+                    save_high_score(g)
+                else:
+                    g["state_name"] = "dead"
+                    if g["replay"] and not g["replay_mode"]:
+                        g["replay"].finish("dead", {"score": g["score"], "kills": g["kills"]})
+                        save_replay(g["replay"])
+                    state = "complete"
+                    g["defeat_t"] = 0
+                    write_save(SAVE)
+                    play("defeat_sting")
 
-            # Level exit
-            elif g["p"].x >= g["exit_x"]:
+            # Level exit (only for non-endless modes)
+            elif not g.get("endless_mode") and g["p"].x >= g["exit_x"]:
                 if g["boss"] is None or g["boss"]["hp"] <= 0:
                     g["score"]     += g["lives"] * 300
+                    if g.get("stealth_level") and not g.get("alarm"):
+                        g["score"] += 1000
+                        g["stealth_bonus"] = True
+                        unlock_achievement("stealth_bazaar")
                     g["state_name"] = "win"
                     if g["replay"] and not g["replay_mode"]:
                         g["replay"].finish("win", {
@@ -394,7 +510,7 @@ def main():
                     prev_t = SAVE["best_times"].get(lvl_key, 99999)
                     if g["elapsed"] < prev_t:
                         SAVE["best_times"][lvl_key] = round(g["elapsed"], 2)
-                    if g["level"] + 2 > SAVE["unlocked"] and g["level"] + 2 <= 3:
+                    if g["level"] + 2 > SAVE["unlocked"] and g["level"] + 2 <= len(LEVELS):
                         SAVE["unlocked"] = g["level"] + 2
                     # Achievements
                     if g["damage_taken"] == 0:
@@ -407,13 +523,15 @@ def main():
                         elif g["level"] == 2: unlock_achievement("all_gems_l3")
                     if g["best_combo"] >= 5:
                         unlock_achievement("combo_x5")
-                    if (g["level"] == 2 and g["boss_flawless"]
+                    if (g["boss_flawless"]
                             and g["boss"] and g["boss"]["hp"] <= 0):
                         unlock_achievement("boss_flawless")
                     if g["level"] == 0 and g["elapsed"] < 60:
                         unlock_achievement("speedrun_l1")
                     if g["level"] == 2 and g["elapsed"] < 120:
                         unlock_achievement("speedrun_l3")
+                    if g["level"] == len(LEVELS) - 1:
+                        unlock_achievement("champion")
                     write_save(SAVE)
                     play("victory_jingle")
 
@@ -441,13 +559,17 @@ def main():
             draw_controls()
         elif state == "settings":
             draw_settings(g)
+        elif state == "story":
+            draw_story_card(g)
+        elif state == "ending":
+            draw_ending_card(g)
         elif state == "play":
             draw_world(g)
         elif state == "paused":
             draw_world(g)
             draw_pause(g)
         elif state == "complete":
-            draw_world(g)
+            draw_world(g, hud=False)
             draw_complete(g)
 
         draw_toast()

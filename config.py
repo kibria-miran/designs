@@ -53,16 +53,59 @@ CHARGE_MAX      = 60
 CHARGE_MIN      = 20
 CHARGE_HEAVY    = 40
 
+NUM_LEVELS = 9
+
+# ---------------------------------------------------------------
+# ENDLESS RUN
+# ---------------------------------------------------------------
+ENDLESS_KILL_GOAL    = 2000   # clear the run after this many kills
+ENDLESS_BOSS_INTERVAL = 300   # a boss appears at each kill milestone
+ENDLESS_THEME_FADE   = 50     # frames spent cross-fading between endless biomes
+
 # ---------------------------------------------------------------
 # ENEMY CONSTANTS
 # ---------------------------------------------------------------
-GUARD_HP           = 2
-BAT_HP             = 1
-MAGE_HP            = 3
-GUARD_TELEGRAPH    = 18
-MAGE_CHARGE        = 36
-FIREBALL_SPEED     = 4.5
+GUARD_HP            = 2
+BAT_HP              = 1
+MAGE_HP             = 3
+ARCHER_HP           = 2
+BRUTE_HP            = 4
+
+# Shadow Realm enemies
+SHADOW_GUARD_HP     = 3
+WRAITH_HP           = 2
+SHADOW_MAGE_HP      = 4
+SHADOW_BRUTE_HP     = 6
+
+# Bone Wastes enemies
+SKELETON_HP         = 2
+BONE_ARCHER_HP      = 2
+BONE_MAGE_HP        = 3
+BONE_BRUTE_HP       = 5
+
+# Void Between enemies
+VOID_WALKER_HP      = 3
+VOID_MAGE_HP        = 4
+VOID_BRUTE_HP       = 7
+
+GUARD_TELEGRAPH     = 18
+BRUTE_TELEGRAPH     = 26
+MAGE_CHARGE         = 36
+ARCHER_CHARGE       = 40
+FIREBALL_SPEED      = 4.5
+ARROW_SPEED         = 7.5
 BOSS_FIREBALL_SPEED = 4.5
+
+# New enemy telegraph times
+SHADOW_TELEGRAPH    = 14
+WRAITH_DIVE_CD      = 80
+SHADOW_MAGE_CHARGE  = 30
+BONE_ARCHER_CHARGE  = 35
+BONE_MAGE_CHARGE    = 32
+BONE_BRUTE_TELEGRAPH = 22
+VOID_WALKER_TELEPORT_CD = 60
+VOID_MAGE_CHARGE    = 28
+VOID_BRUTE_TELEGRAPH = 20
 
 # ---------------------------------------------------------------
 # COLOURS
@@ -100,7 +143,7 @@ for _i in range(pygame.joystick.get_count()):
         pass
 
 screen = pygame.display.set_mode((W, H))
-pygame.display.set_caption("Aladdin: Tactics of the Desert")
+pygame.display.set_caption("Desert Rogue: Endless Sands")
 clock = pygame.time.Clock()
 
 font  = pygame.font.SysFont("georgia", 24, bold=True)

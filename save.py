@@ -2,7 +2,7 @@
 import json
 import os
 import tempfile
-from config import SAVE_DIR, SAVE_FILE
+from config import SAVE_DIR, SAVE_FILE, NUM_LEVELS
 
 DEFAULT_SAVE = {
  "version": 5, "unlocked": 1, "completed": [], "best_score": {}, "best_combo": 0, "grades": {},
@@ -14,7 +14,7 @@ def _normalise(data):
  out = dict(DEFAULT_SAVE)
  if isinstance(data, dict):
   out.update(data)
- try: out["unlocked"] = max(1, min(3, int(out["unlocked"])))
+ try: out["unlocked"] = max(1, min(NUM_LEVELS, int(out["unlocked"])))
  except (TypeError, ValueError): out["unlocked"] = 1
  for key in ("volume_master", "volume_music", "volume_sfx"):
   try: out[key] = max(0.0, min(1.0, float(out[key])))
@@ -53,14 +53,16 @@ ACHIEVEMENTS = {
  "first_blood": ("First Blood", "Defeat any enemy"),
  "no_damage_l1": ("Dungeon Master", "Clear Level 1 without taking damage"),
  "no_damage_l2": ("Fire Walker", "Clear Level 2 without taking damage"),
- "no_damage_l3": ("Palace Ghost", "Clear Level 3 without taking damage"),
+ "no_damage_l3": ("Shadow Merchant", "Clear Level 3 without taking damage"),
+ "stealth_bazaar": ("Ghost of the Bazaar", "Clear Level 3 without raising the alarm"),
  "combo_x5": ("Combo King", "Reach x5 combo"),
  "all_gems_l1": ("Gem Hunter", "Collect all gems in Level 1"),
  "all_gems_l2": ("Magma Miner", "Collect all gems in Level 2"),
- "all_gems_l3": ("Royal Collector", "Collect all gems in Level 3"),
- "boss_flawless": ("Untouchable", "Defeat the Vizier without taking damage"),
+ "all_gems_l3": ("Bazaar Collector", "Collect all gems in Level 3"),
+ "boss_flawless": ("Untouchable", "Defeat a boss without taking damage"),
  "speedrun_l1": ("Speed Demon", "Clear Level 1 under 60 seconds"),
- "speedrun_l3": ("Palace Speed", "Clear Level 3 under 120 seconds"),
+ "speedrun_l3": ("Night Runner", "Clear Level 3 under 120 seconds"),
+ "champion": ("Savior of Agrabah", "Expose the Grand Vizier in Level 6"),
 }
 TOAST = {"text": "", "timer": 0}
 

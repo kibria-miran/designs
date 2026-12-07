@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parent
 modules = [
     "aladdin.py", "anim.py", "audio.py", "combat.py", "config.py",
     "drawing.py", "entities.py", "levels.py", "menus.py", "player.py",
-    "replay_sys.py", "save.py", "sprites.py", "themes.py",
+    "replay_sys.py", "save.py", "sprites.py", "story.py", "themes.py",
 ]
 for name in modules:
     path = ROOT / name
@@ -19,7 +19,7 @@ for name in modules:
     tree = ast.parse((ROOT / name).read_text(encoding="utf-8"), filename=name)
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            if node.module in {"config", "save", "audio", "levels", "entities", "replay_sys", "player", "combat", "anim", "drawing", "menus", "sprites", "themes"}:
+            if node.module in {"config", "save", "audio", "levels", "entities", "replay_sys", "player", "combat", "anim", "drawing", "menus", "sprites", "story", "themes"}:
                 assert node.module in local_names, f"{name}: missing local import {node.module}"
 
 calls = set()

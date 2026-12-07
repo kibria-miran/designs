@@ -45,7 +45,8 @@ class GameRegressionTests(unittest.TestCase):
         self.assertEqual(game["score"], 100)
 
     def test_boss_reward_is_only_awarded_once(self):
-        game = new_game(2)
+        boss_idx = next(i for i, lv in enumerate(LEVELS) if "boss" in lv)
+        game = new_game(boss_idx)
         boss = game["boss"]
         boss["hp"] = 1
         boss["flash"] = 0
@@ -168,6 +169,172 @@ class GameRegressionTests(unittest.TestCase):
                 self.assertEqual(len(replays), 2)
                 # Filenames are run_<ns>_... so descending sort = newest first
                 self.assertGreater(replays[0][0], replays[1][0])
+
+    def test_nine_level_campaign_and_story_cards(self):
+        """All 9 levels follow the design plan order, themes, keys, and story cards."""
+        import story
+        expected = [
+            ("Dungeon Depths", "dungeon"),
+            ("Lava Escape", "lava"),
+            ("Bazaar by Night", "market"),
+            ("Dune Caravan", "desert"),
+            ("Palace Rooftops", "palace"),
+            ("Throne Room", "throne"),
+            ("Shadow Realm", "shadow"),
+            ("Bone Wastes", "bone"),
+            ("Void Between", "void"),
+        ]
+        self.assertEqual(len(LEVELS), 9)
+        for i, (name, theme) in enumerate(expected):
+            lv = LEVELS[i]
+            self.assertEqual(lv["name"], name)
+            self.assertEqual(lv["theme"], theme)
+            for key in ("story", "hazards", "moving", "vision_zones", "hearts"):
+                self.assertIn(key, lv)
+            self.assertTrue(lv["story"])
+            card = story.get_story_card(i)
+            self.assertEqual(card["name"], name)
+            self.assertEqual(card["story"], lv["story"])
+        self.assertEqual(LEVELS[4]["boss"]["hp"], 6)
+        self.assertEqual(LEVELS[5]["boss"]["phases"], 2)
+        ending = story.get_ending_card()
+        self.assertIn("title", ending)
+        self.assertTrue(ending["lines"])
+
+    def test_stealth_gating_and_bazaar_alarm_mechanics(self):
+        """Stealth unlocks at Level 3; lantern light exposes stealth and cone triggers alarm."""
+        from replay_sys import trigger_player_action
+        from combat import in_lantern_light, player_hidden, update_enemies
+        g_l1 = new_game(0)
+        self.assertFalse(g_l1["stealth_unlocked"])
+        trigger_player_action(g_l1, "stealth")
+        self.assertEqual(g_l1["stealth"], 0)
+
+        g_l3 = new_game(2)
+        self.assertTrue(g_l3["stealth_unlocked"])
+        self.assertTrue(g_l3["stealth_level"])
+        trigger_player_action(g_l3, "stealth")
+        self.assertGreater(g_l3["stealth"], 0)
+
+        # Outside lantern light -> hidden
+        g_l3["p"].centerx = 100
+        g_l3["p"].bottom = g_l3["enemies"][0]["r"].bottom
+        self.assertFalse(in_lantern_light(g_l3, g_l3["p"]))
+        self.assertTrue(player_hidden(g_l3, g_l3["p"]))
+
+        # Inside lantern light -> exposed, and standing in guard cone raises alarm + spawns guards
+        vz = g_l3["vision_zones"][0]
+        g_l3["p"].center = (vz["x"], vz["y"])
+        self.assertTrue(in_lantern_light(g_l3, g_l3["p"]))
+        self.assertFalse(player_hidden(g_l3, g_l3["p"]))
+
+        guard = next(e for e in g_l3["enemies"] if e["type"] == "guard")
+        guard["d"] = 1
+        g_l3["stealth"] = 0
+        g_l3["p"].center = (guard["r"].centerx + 80, guard["r"].centery)
+        start_enemies = len(g_l3["enemies"])
+        update_enemies(g_l3, g_l3["p"])
+        self.assertTrue(g_l3["alarm"])
+        self.assertEqual(len(g_l3["enemies"]), start_enemies + 2)
+
+    def test_moving_platforms_and_archer_and_collapsing_and_spikes(self):
+        """Moving platforms carry the player; collapsing platforms fall; spikes hurt; archers fire."""
+        from combat import update_hazards, update_enemies
+        from entities import on_floor
+        # Moving platform in Dune Caravan (level 3)
+        g4 = new_game(3)
+        mp = g4["moving_platforms"][0]
+        g4["p"].x = mp["rect"].x + 10
+        g4["p"].bottom = mp["rect"].top
+        self.assertTrue(on_floor(g4))
+        old_px = g4["p"].x
+        for _ in range(15):
+            update_hazards(g4)
+        self.assertNotEqual(g4["p"].x, old_px)
+
+        # Archer fires arrow
+        archer = next(e for e in g4["enemies"] if e["type"] == "archer")
+        g4["p"].center = (archer["r"].centerx - 120, archer["r"].centery)
+        archer["fire_cd"] = 0
+        for _ in range(45):
+            update_enemies(g4, g4["p"])
+        self.assertTrue(any(fb.get("kind") == "arrow" for fb in g4["fireballs"]))
+
+        # Spikes hurt in Dungeon Depths (level 0)
+        g1 = new_game(0)
+        sp = g1["spikes"][0]
+        g1["p"].center = sp.center
+        lives_before = g1["lives"]
+        update_hazards(g1)
+        self.assertEqual(g1["lives"], lives_before - 1)
+
+        # Collapsing platform in Lava Escape (level 1)
+        g2 = new_game(1)
+        cp = g2["collapsing_platforms"][0]
+        g2["p"].x = cp["rect"].x + 10
+        g2["p"].bottom = cp["rect"].top
+        update_hazards(g2)
+        self.assertEqual(cp["state"], "shaking")
+        for _ in range(35):
+            update_hazards(g2)
+        self.assertEqual(cp["state"], "fallen")
+
+    def test_parry_reflects_fireball_and_brute_requires_charged_attack(self):
+        """Parrying reflects fireballs toward enemies; Brutes block light hits and take charged hits."""
+        from combat import update_fireballs
+        g5 = new_game(4)
+        mage = next(e for e in g5["enemies"] if e["type"] == "mage")
+        g5["p"].center = (mage["r"].centerx - 100, mage["r"].centery)
+        g5["face"] = 1
+        g5["parry_active"] = 1
+        g5["parry_resolved"] = False
+        g5["fireballs"].append({
+            "x": float(g5["p"].centerx + 10),
+            "y": float(g5["p"].centery),
+            "vx": -4.0, "vy": 0.0, "gravity": 0.0,
+        })
+        update_fireballs(g5, g5["p"])
+        self.assertEqual(len(g5["fireballs"]), 1)
+        self.assertTrue(g5["fireballs"][0].get("reflected"))
+        self.assertGreater(g5["fireballs"][0]["vx"], 0)
+
+        brute = next(e for e in g5["enemies"] if e["type"] == "brute")
+        hp0 = brute["hp"]
+        damage_enemy(g5, brute, 1)  # uncharged hit blocked
+        self.assertEqual(brute["hp"], hp0)
+        damage_enemy(g5, brute, 2)  # charged hit damages and staggers
+        self.assertEqual(brute["hp"], hp0 - 2)
+        self.assertGreater(brute["stagger"], 0)
+
+    def test_final_boss_two_phases_and_headless_draw_all_levels(self):
+        """Throne Room final boss enters Phase 2 with lava floor; all 6 levels & screens render cleanly."""
+        from combat import update_boss
+        from drawing import draw_world
+        from menus import draw_level_select, draw_achievements, draw_complete
+        from story import draw_story_card, draw_ending_card
+
+        g6 = new_game(5)
+        boss = g6["boss"]
+        self.assertEqual(boss["phases"], 2)
+        self.assertFalse(g6["lava_floor_active"])
+        boss["hp"] = boss["max_hp"] // 2
+        update_boss(g6, g6["p"])
+        self.assertEqual(boss["phase"], 2)
+        self.assertTrue(g6["lava_floor_active"])
+
+        for idx in range(len(LEVELS)):
+            g = new_game(idx)
+            g["menu_idx"] = idx
+            g["debug"] = True
+            if g.get("sandstorm"):
+                g["p"].x = g["sandstorm"][0] + 20
+            draw_story_card(g)
+            draw_world(g)
+            draw_complete(g)
+        draw_world(g6)
+        draw_level_select(g6)
+        draw_achievements(g6)
+        draw_ending_card(g6)
 
 
 if __name__ == "__main__":
